@@ -23,9 +23,36 @@ def close_db(exception):
 
 @app.get("/movies")
 def list_movies():
+    director_id = request.args.get("director_id")
     db = get_db()
+
+    if director_id is None:
+        rows = db.execute(
+            "SELECT id, title, year FROM movies"
+        ).fetchall()
+
+        movies = []
+        for row in rows:
+            movies.append({
+                "id": row["id"],
+                "title": row["title"],
+                "year": row["year"],
+            })
+
+        return jsonify(movies)
+
+    # director_id IS present here
+    director = db.execute(
+        "SELECT id FROM directors WHERE id = ?",
+        (director_id,)
+    ).fetchone()
+
+    if director is None:
+        return jsonify({"error": "Director not found"}), 404
+
     rows = db.execute(
-        "SELECT id, title, year FROM movies"
+        "SELECT id, title, year FROM movies WHERE director_id = ?",
+        (director_id,)
     ).fetchall()
 
     movies = []
@@ -37,7 +64,7 @@ def list_movies():
         })
 
     return jsonify(movies)
-
+       
 @app.get("/movies/<int:movie_id>")
 def get_movie(movie_id):
     db = get_db()
@@ -98,14 +125,20 @@ def create_movie():
             return jsonify({"error": f"Missing required field: {field}"}), 400
     
     db = get_db()
-    cursor = db.execute(
-        """
-        INSERT INTO movies (title, year, director_id)
-        VALUES (?, ?, ?)
-        """,
-        (data["title"], data["year"], data["director_id"])
-    )
-    db.commit()
+    try:
+        cursor = db.execute(
+            """
+            INSERT INTO movies (title, year, director_id)
+            VALUES (?, ?, ?)
+            """,
+            (data["title"], data["year"], data["director_id"])
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        # UNIQUE(title, year) or FOREIGN KEY(director_id) blew up
+        return jsonify({
+            "error": "Movie conflicts with existing data or invalid director_id"
+        }), 409
 
     new_id = cursor.lastrowid
 
@@ -125,11 +158,15 @@ def update_movie(movie_id):
     conn = sqlite3.connect("movies.db")
     cur = conn.cursor()
 
-    cur.execute(
-        "UPDATE movies SET title = ? WHERE id = ?",
-        (new_title, movie_id)
-    )
-    conn.commit()
+    try:
+        cur.execute(
+            "UPDATE movies SET title = ? WHERE id = ?",
+            (new_title, movie_id)
+        )
+        conn.commit()
+    except sqlite3.OperationalError:
+        conn.close()
+        return {"error": "Invalid data for update"}, 400
 
     if cur.rowcount == 0:
         conn.close()
