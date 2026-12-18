@@ -117,5 +117,26 @@ def create_movie():
     }
     return jsonify(created_movie), 201
 
+@app.route("/movies/<int:movie_id>", methods=["PATCH"])
+def update_movie(movie_id):
+    data = request.get_json()
+    new_title = data.get("title")
+
+    conn = sqlite3.connect("movies.db")
+    cur = conn.cursor()
+
+    cur.execute(
+        "UPDATE movies SET title = ? WHERE id = ?",
+        (new_title, movie_id)
+    )
+    conn.commit()
+
+    if cur.rowcount == 0:
+        conn.close()
+        return {"error": "movie not found"}, 404
+
+    conn.close()
+    return {}, 204
+
 if __name__ == "__main__":
     app.run(debug=True)
