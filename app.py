@@ -179,7 +179,6 @@ def update_movie(movie_id):
 def delete_movie(movie_id):
     conn = sqlite3.connect("movies.db")
     cur = conn.cursor()
-
     cur.execute(
         "DELETE FROM movies WHERE id = ?",
         (movie_id,)
@@ -190,6 +189,43 @@ def delete_movie(movie_id):
         conn.close()
         return {"error": "movie not found"}, 404
 
+    conn.close()
+    return "", 204
+
+@app.route("/directors/<int:director_id>", methods=["DELETE"])
+def delete_director(director_id):
+    conn = sqlite3.connect("movies.db")
+    cur = conn.cursor()
+
+    # 1) Does director exist?
+    director = cur.execute(
+        "SELECT id FROM directors WHERE id = ?",
+        (director_id,)
+    ).fetchone()
+
+    if director is None:
+        conn.close()
+        return {"error": "Director not found"}, 404
+
+    # 2) Does director have movies?
+    movies = cur.execute(
+        "SELECT id FROM movies WHERE director_id = ?",
+        (director_id,)
+    ).fetchall()
+
+    has_movies = bool(movies)
+
+    # 3) If has movies → 409
+    if has_movies:
+        conn.close()
+        return {"error": "Director has movies and cannot be deleted"}, 409
+
+    # 4) If no movies → delete director
+    cur.execute(
+        "DELETE FROM directors WHERE id = ?",
+        (director_id,)
+    )
+    conn.commit()
     conn.close()
     return "", 204
 
